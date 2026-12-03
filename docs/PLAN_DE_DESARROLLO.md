@@ -11,9 +11,9 @@ Este documento define la hoja de ruta de implementación estructurada en **6 fas
 graph LR
     F1[Fase 1: Protocolo & Transporte WebSocket] --> F2[Fase 2: Módulo Wake-on-LAN]
     F2 --> F3[Fase 3: Gestor Nativo UWF & Parser]
-    F3 --> F4[Fase 4: Servicio Windows SCM & Persistencia]
-    F4 --> F5[Fase 5: Panel Web & API Masiva]
-    F5 --> F6[Fase 6: Pruebas E2E en VMware Workstation]
+    F3 --> F4[Fase 4: Servicio Windows SCM & Instalador Remoto]
+    F4 --> F5[Fase 5: Panel Web UNIFRANZ, Pantalla & Bloqueo]
+    F5 --> F6[Fase 6: Diagnóstico Integral & Pruebas E2E en VM]
 ```
 
 ---
@@ -83,7 +83,7 @@ Integrar el agente cliente con la utilidad de Microsoft `uwfmgr.exe` para gestio
    * Lista de exclusiones de archivos.
 3. **Comandos de Gestión:**
    * `EnableFilter()`: Activa filtro y protege volumen `C:`.
-   * `DisableFilter()`: Desactiva filtro para mantenimiento.
+   * `DisableFilter()`: Desactiva filtro para pasar a estado Descongelado.
    * `AddFileExclusion(path)`: Excluye directorios críticos de persistencia.
 4. **Modo de Simulación (Mock):** Permite ejecutar y probar el agente en sistemas que no tengan Windows Enterprise o la característica UWF activada.
 
@@ -110,9 +110,10 @@ Empaquetar el agente como un servicio nativo de Windows gestionable mediante el 
    * Binario: `C:\Program Files\DeviceAgent\`
    * Datos y configuración: `C:\ProgramData\DeviceAgent\`
 4. **Scripts de Instalación y Aprovisionamiento:**
-   * `scripts/install-agent.bat`
-   * `scripts/uninstall-agent.bat`
-   * `scripts/prepare-windows-uwf.ps1` (activa característica UWF, deshabilita `HiberbootEnabled` y configura la NIC).
+   * `scripts/install-agent.bat` y `scripts/uninstall-agent.bat`
+   * `server/public/install.ps1` y `server/public/uninstall.ps1` (despliegue remoto en un paso con compilación/descarga de `DeviceAgent.exe`, exclusiones UWF y caché de `unifranz-lock.png`)
+   * `server/public/agent.ps1` (agente PowerShell 5.1 con puente Session 0 -> Session 1 para captura real y pantalla de bloqueo)
+   * `scripts/prepare-windows-uwf.ps1` (activa característica `Client-UnifiedWriteFilter`, deshabilita `HiberbootEnabled` y configura la NIC).
 
 ### 🧪 Pruebas Unitarias Automatizadas
 * `test_service_flags`: Comprobación de que `-service install`, `-service start`, `-service stop` y `-run` funcionan correctamente.
@@ -120,43 +121,50 @@ Empaquetar el agente como un servicio nativo de Windows gestionable mediante el 
 
 ---
 
-## 📌 Fase 5: Panel de Control Web Administrativo (Dashboard SPA) y API Masiva
+## 📌 Fase 5: Panel de Control Web Administrativo (Tema UNIFRANZ), Pantalla Remota y Bloqueo
 
 ### 🎯 Objetivo
-Desarrollar una interfaz gráfica reactiva y visualmente premium (Dark Glassmorphism) para supervisar todas las estaciones, despachar comandos individuales o masivos, y emitir Wake-on-LAN.
+Desarrollar una interfaz gráfica reactiva basada en la paleta **UNIFRANZ** (negro `#050507`, blanco `#ffffff` y naranja `#ff4d00`) para supervisar todas las estaciones, visualizar escritorios en vivo, bloquear pantallas remotamente, suspender equipos y despachar comandos individuales o masivos.
 
 ### 📦 Entregables de la Fase
-1. **Frontend SPA:** HTML5, CSS moderno y JS vanilla sin dependencias externas pesadas.
+1. **Frontend SPA (`server/public/`):** HTML5, CSS moderno y JS vanilla sin dependencias externas pesadas.
 2. **Dashboard en Tiempo Real:**
-   * KPI Cards: Total, En Línea, Congeladas, Mantenimiento, Reinicios Pendientes, Overlay Total.
+   * KPI Cards: Total Estaciones, En Línea, UWF Congeladas, Bloqueadas, Suspendidas, Reinicio Pendiente y Overlay Total RAM.
    * Cuadrícula de Estaciones con barras dinámicas de RAM y Overlay de escrituras.
-   * Filtros dinámicos por estado y búsqueda instantánea por Hostname, IP o MAC.
-3. **Modal de Detalle y Exclusiones:**
-   * Visualización detallada de la estación.
-   * Formulario para añadir exclusiones de archivos en caliente.
-4. **Despacho Masivo (Batch Actions):** Congelar, poner en mantenimiento o reiniciar todas las estaciones simultáneamente.
-5. **Simulador Multi-Estación:** Script `scripts/test-agent-sim.js` capaz de emular $N$ máquinas conectadas.
+   * Filtros dinámicos por estado (`Todos`, `En Línea`, `Bloqueados`, `Suspendidos`, `Congelados`, `Apagados`) y búsqueda instantánea por Hostname, IP o MAC.
+   * Selector de vista entre **Tarjetas** y **Mosaico de Pantallas**.
+3. **Visor de Escritorio Remoto y Bloqueo UNIFRANZ:**
+   * Captura real desde el cliente (`SCREENSHOT`) con fallback vectorial SVG (`generator.js`) cuando no hay captura directa.
+   * Bloqueo/Desbloqueo remoto (`POST /api/nodes/:id/lock` y `/unlock`) mostrando `assets/unifranz-lock.png` en pantalla completa.
+   * Suspensión remota (`POST /api/nodes/:id/suspend`) cambiando estado a `SUSPENDIDO`.
+4. **Autodetección de Red y Registro Manual:**
+   * Sondeo por IP (`POST /api/network/probe`) con autocompletado de MAC, Hostname y Fabricante, más registro manual (`POST /api/nodes`).
+5. **Modal de Detalle, Exclusiones y Despacho Masivo:** Congelar, bloquear, desbloquear, encender (WoL) o reiniciar todas las estaciones simultáneamente.
+6. **Simulador Multi-Estación:** Script `scripts/test-agent-sim.js` capaz de emular $N$ máquinas conectadas.
 
 ### 🧪 Pruebas de Integración y API
-* Pruebas de endpoints REST: `GET /api/nodes`, `POST /api/nodes/:id/command`, `POST /api/nodes/batch/command`, `POST /api/wol`.
-* Pruebas de propagación de eventos vía WebSocket administrativo (`/ws/admin`).
+* Pruebas de endpoints REST: `GET /api/nodes`, `POST /api/nodes`, `POST /api/nodes/:id/command`, `POST /api/nodes/batch/command`, `POST /api/wol`, `GET/POST /api/nodes/:id/screen`, `/lock`, `/unlock`, `/suspend`, `/network/probe`.
+* Pruebas de propagación de eventos vía WebSocket administrativo (`/ws/admin`) y validación de integridad DOM entre `index.html` y `app.js`.
 
 ---
 
-## 📌 Fase 6: Entorno de Pruebas Real en VMware Workstation y Validación E2E
+## 📌 Fase 6: Diagnóstico Integral, Entorno Real en VMware Workstation y Validación E2E
 
 ### 🎯 Objetivo
-Verificar la solución completa en una Máquina Virtual con Windows 10/11 Enterprise en VMware Workstation, validando la restauración en el reinicio y el encendido remoto.
+Verificar la solución completa en una Máquina Virtual con Windows 10/11 Enterprise/LTSC en VMware Workstation, incorporando un módulo de diagnóstico previo de capacidades y validando la restauración en el reinicio, el bloqueo remoto y el encendido remoto.
 
 ### 📦 Entregables de la Fase
-1. **Configuración de VMware Workstation (`.vmx`):**
+1. **Verificación de Conexión y Parámetros (`GET/POST /api/nodes/:id/verify`):**
+   * Diagnóstico de 6 pilares con puntaje porcentual (`EXCELENTE`, `PARCIAL`, `ATENCIÓN`): Enlace WebSocket, Parámetros WoL, Gestión de Energía, Congelamiento UWF, Pantalla de Bloqueo y Telemetría de Hardware.
+2. **Configuración de VMware Workstation (`.vmx`):**
    * `ethernet0.wakeOnPktRcv = "TRUE"`
    * `powerType.powerOff = "soft"`
    * Adaptador en modo Puente (Bridged).
-2. **Aprovisionamiento de la VM:**
-   * Ejecución de `prepare-windows-uwf.ps1`.
-   * Instalación del agente con `install-agent.bat`.
-3. **Batería de Pruebas End-to-End (E2E):**
-   * **Prueba 1 (Restore-on-Reboot):** Descargar un archivo o crear una carpeta en el escritorio -> Reiniciar -> Verificar que el archivo desaparece por completo.
-   * **Prueba 2 (Modo Mantenimiento):** Poner en modo Mantenimiento desde el Dashboard -> Reiniciar -> Instalar software -> Volver a congelar -> Reiniciar -> Verificar que el software instalado persiste.
-   * **Prueba 3 (Wake-on-LAN):** Apagar la VM -> Enviar `⚡ WoL` desde el Dashboard -> Verificar que la máquina virtual enciende automáticamente.
+3. **Aprovisionamiento de la VM:**
+   * Ejecución de `prepare-windows-uwf.ps1` para habilitar `Client-UnifiedWriteFilter` y fijar el punto base limpio.
+   * Instalación remota del servicio con `install.ps1` (`powershell.exe`).
+4. **Batería de Pruebas End-to-End (E2E):**
+   * **Prueba 1 (Restore-on-Reboot):** Fijar punto base -> Congelar y reiniciar -> Crear/modificar archivos en el escritorio -> Reiniciar -> Verificar que el sistema retorna al punto base limpio.
+   * **Prueba 2 (Estado Descongelado):** Descongelar desde el Dashboard -> Reiniciar -> Instalar software o actualizar configuración -> Volver a congelar -> Reiniciar -> Verificar que los cambios persisten como nuevo punto base.
+   * **Prueba 3 (Bloqueo UNIFRANZ & Ver Pantalla):** Emitir `🔒 Bloquear`, comprobar pantalla bloqueada con la imagen de UNIFRANZ y `🔓 Desbloquear`.
+   * **Prueba 4 (Wake-on-LAN & Suspensión):** Suspender o apagar la VM -> Enviar `⚡ WoL` desde el Dashboard -> Verificar que la máquina virtual reanuda/enciende automáticamente.

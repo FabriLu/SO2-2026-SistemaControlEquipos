@@ -40,7 +40,7 @@ Hemos creado un generador de datos fake con 3 perfiles de estaciones diferentes:
 | Estación | Perfil SO | Memoria RAM | Estado Inicial UWF | MAC Asignada |
 | :--- | :--- | :--- | :--- | :--- |
 | `FASE1-AULA-01` | Windows 11 Enterprise (23H2) | 16 GB | ❄️ Congelado (Activo) | `00:50:56:F1:00:01` |
-| `FASE1-LAB-02` | Windows 10 Enterprise LTSC | 8 GB | 🛠️ Modo Mantenimiento | `00:50:56:F1:00:02` |
+| `FASE1-LAB-02` | Windows 10 Enterprise LTSC | 8 GB | 🔓 Descongelado | `00:50:56:F1:00:02` |
 | `FASE1-DOCENTE-03` | Windows 11 IoT Enterprise | 4 GB | ❄️ Congelado (Overlay 110 MB) | `00:50:56:F1:00:03` |
 
 ### Pasos para ejecutar:

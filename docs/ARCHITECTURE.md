@@ -1,34 +1,42 @@
-# Arquitectura del Sistema FrostGuard: Gestión y Congelamiento de Estaciones (Restore-on-Reboot)
+# Arquitectura del Sistema FrostGuard: Gestión, Bloqueo y Congelamiento de Estaciones (Restore-on-Reboot)
 
 ## 1. Diagrama de Arquitectura de Alto Nivel
 
 ```mermaid
 graph TD
-    subgraph "Servidor Central de Gestión"
-        SRV[HTTP / Express API Server]
+    subgraph "Servidor Central de Gestión (Node.js / Express)"
+        SRV[HTTP / Express API Server & Static Assets]
         WSHUB[WebSocket Hub & Gateway]
-        STORE[(NodeStore / DB)]
-        WOL[Módulo Wake-on-LAN UDP]
-        DASH[Panel Web Administrativo SPA]
+        STORE[(NodeStore / data/nodes.json)]
+        WOL[Módulo Wake-on-LAN UDP & VMware]
+        DISC[Network Discovery / Probe ARP]
+        SCREEN[Screen Preview SVG Generator]
+        DASH[Panel Web Administrativo SPA - Tema UNIFRANZ]
     end
 
     subgraph "Estación Windows 1 (VMware / Física)"
-        AG1[DeviceAgent.exe - Windows Service]
+        SVC[DeviceFreezeAgent - Windows Service SCM]
+        AG1[frostguard-agent.ps1 - PS 5.1]
+        SESS1[Session 1 Helper - Lock UNIFRANZ / Captura]
         UWF1[UWF Filter & Overlay RAM]
         DISK1[Volumen C: Protegido]
         NIC1[NIC con Wake-on-LAN]
     end
 
     subgraph "Estación Windows 2..N"
-        AG2[DeviceAgent.exe]
+        AG2[DeviceFreezeAgent / Agente Go]
         UWF2[UWF Filter & Overlay RAM]
     end
 
-    DASH -->|REST / WebSocket| SRV
-    WSHUB <-->|WSS / WebSocket Bidireccional| AG1
-    WSHUB <-->|WSS / WebSocket Bidireccional| AG2
+    DASH -->|REST / WebSocket /ws/admin| SRV
+    WSHUB <-->|WebSocket Bidireccional /ws/agent| AG1
+    WSHUB <-->|WebSocket Bidireccional /ws/agent| AG2
+    SRV -->|Descarga Dinámica /install.ps1, /agent.ps1, /assets/unifranz-lock.png| SVC
     WOL -.->|Magic Packet UDP Broadcast :9| NIC1
-    AG1 -->|Exec Seguro| UWF1
+    DISC -.->|Ping / ARP / NetBIOS| NIC1
+    SVC -->|Supervisa y Reinicia| AG1
+    AG1 -->|Puente Session 0 -> Session 1| SESS1
+    AG1 -->|Exec Seguro uwfmgr.exe| UWF1
     UWF1 -->|Redirección de Escrituras| DISK1
 ```
 
@@ -36,82 +44,102 @@ graph TD
 
 ## 2. Componentes del Sistema
 
-### 2.1. Agente Local (Cliente Go)
-* **Binario estático único:** Sin dependencias de runtimes pesados (Node.js, JVM o Python). Consumo de memoria objetivo: `< 15 MB`.
-* **Modo de Ejecución:** Servicio nativo de Windows gestionado por el Service Control Manager (SCM) a través de `golang.org/x/sys/windows/svc`.
-* **Mapeador de UWF:** Invoca de forma segura `uwfmgr.exe` para:
+### 2.1. Agente Cliente (Servicio Nativo de Windows)
+El sistema soporta despliegue instantáneo vía HTTP (`install.ps1` + `DeviceAgent.exe` + `frostguard-agent.ps1` en PowerShell 5.1) además de la implementación base en Go (`agent/`):
+* **Servicio de Windows Nativo (`DeviceFreezeAgent`):** Binario C#/.NET (`DeviceAgent.exe`) registrado en el Service Control Manager (SCM) con recuperación automática ante fallos y exclusión en UWF (`C:\Program Files\DeviceAgent` y `C:\ProgramData\DeviceAgent`).
+* **Puente Session 0 -> Session 1 (Interactivo):** Dado que los servicios de Windows se ejecutan aislados en Session 0, el agente utiliza tareas interactivas ocultas (`schtasks /it /ru "INTERACTIVE"` + `wscript.exe`) para:
+  - Capturar la pantalla real del escritorio activo (`Capture-RealScreenshot` en JPEG 960x540).
+  - Desplegar la pantalla de bloqueo a pantalla completa (`unifranz-lock.png` sobre fondo `#000000` con barra inferior `#FF4D00`).
+* **Mapeador de UWF (`uwfmgr.exe`):**
   - Habilitar/Deshabilitar el filtro (`filter enable` / `filter disable`).
   - Proteger el volumen primario (`volume protect C:`).
-  - Gestionar exclusiones de persistencia en disco (`file add-exclusion`).
-  - Monitorear el consumo de overlay en RAM.
-* **Módulo de Transporte:**
-  - Conexión persistente WebSocket con reconexión continua.
-  - **Algoritmo de Reconexión:** Exponential Backoff con Jitter:
-    $$\text{Backoff} = \min(\text{Initial} \times 2^{\text{attempt}}, \text{MaxDelay}) + \text{Jitter}$$
-  - Despachador de comandos entrantes con envío garantizado de paquetes ACK al servidor.
+  - Gestionar exclusiones de persistencia (`file add-exclusion`).
+  - Monitorear consumo de overlay en RAM y detectar si la edición de Windows tiene UWF habilitado (`available: true/false`).
+* **Transporte WebSocket:** Conexión persistente con reconexión automática, envío de telemetría cada 4 segundos y soporte de Exponential Backoff con Jitter en el cliente Go:
+  $$\text{Backoff} = \min(\text{Initial} \times 2^{\text{attempt}}, \text{MaxDelay}) + \text{Jitter}$$
+
+### 2.2. Servidor Central (`server/`)
+* **API REST (`src/api/routes.js`):** Gestión de nodos (`/api/nodes`), registro manual, verificación integral de 6 pilares (`/api/nodes/:id/verify`), bloqueo/desbloqueo (`/lock`, `/unlock`), suspensión (`/suspend`), visor de pantalla (`/screen`, `/screenshot`), despacho masivo (`/nodes/batch/command`), sondeo de red (`/network/probe`, `/network/discover-and-add`) y Wake-on-LAN (`/api/wol`).
+* **WebSocket Hub (`src/websocket/hub.js`):** Enruta mensajes entre agentes (`/ws/agent`) y paneles administrativos (`/ws/admin`), correlacionando respuestas `COMMAND_ACK` mediante `command_id` y garantizando la propagación de `action`.
+* **Generador de Pantallas (`src/screen/generator.js`):** Fallback vectorial SVG (16:9) cuando el agente está desconectado o en Session 0 sin sesión interactiva, incluyendo overlays para estados `BLOQUEADO` (UNIFRANZ) y `SUSPENDIDO`.
+* **Interfaz Web SPA (`server/public/`):** Tema oscuro de alto contraste basado en la paleta **UNIFRANZ** (`#050507` fondo, `#ffffff` tipografía, `#ff4d00` acento principal naranja).
 
 ---
 
-## 3. Máquina de Estados del Filtro UWF
+## 3. Máquina de Estados del Filtro UWF y Estaciones
+
+### 3.1. Ciclo de Congelamiento UWF (Punto de Retorno / Imagen Base)
+UWF no utiliza snapshots por fecha; el **punto de retorno** es exactamente el estado en disco del volumen `C:` en el momento en que el equipo se reinicia con el filtro activado (`Filter state: ON`):
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Unfrozen: Instalación Inicial
+    [*] --> Descongelado: Instalación Inicial (filter_enabled = false)
 
-    state Unfrozen {
-        [*] --> Mantenimiento
-        Mantenimiento --> ModificacionesPersistentes: Instalación software / parches
+    state Descongelado {
+        [*] --> CambiosPersistentes
+        CambiosPersistentes --> CambiosPersistentes: Instalar software / actualizar punto base
     }
 
-    Unfrozen --> PendingFreeze: Comando FREEZE (filter enable)
-    PendingFreeze --> Frozen: Reinicio del Sistema (Reboot)
+    Descongelado --> CongelamientoPendiente: Comando FREEZE (filter enable + protect C:)
+    CongelamientoPendiente --> Congelado: Reinicio del Sistema (Fija el Punto Base)
 
-    state Frozen {
+    state Congelado {
         [*] --> OperativoProtegido
         OperativoProtegido --> OverlayRAM: Escrituras interceptadas en RAM
         OverlayRAM --> OperativoProtegido
     }
 
-    Frozen --> Frozen: Reinicio (Overlay Purge / Estado Limpio)
-    Frozen --> PendingUnfreeze: Comando UNFREEZE (filter disable)
-    PendingUnfreeze --> Unfrozen: Reinicio del Sistema
+    Congelado --> Congelado: Reinicio (Purga Overlay -> Vuelve al Punto Base)
+    Congelado --> DescongelamientoPendiente: Comando UNFREEZE (filter disable)
+    DescongelamientoPendiente --> Descongelado: Reinicio del Sistema
 ```
+
+### 3.2. Estados Operativos de Estación
+Cada nodo reporta y mantiene uno de los siguientes estados en `NodeStore` y el Dashboard:
+* `ONLINE`: Estación conectada y operativa.
+* `BLOQUEADO`: Estación conectada con pantalla bloqueada remotamente (`is_locked: true`, muestra imagen UNIFRANZ).
+* `SUSPENDIDO`: Estación puesta en suspensión/standby (`powrprof.dll,SetSuspendState`).
+* `OFFLINE`: Estación apagada o sin heartbeat reciente (umbral de 25 s).
 
 ---
 
 ## 4. Protocolo de Mensajería WebSocket
 
-Todos los mensajes se transmiten en un contenedor envelope estructurado:
+Todos los mensajes se transmiten en un envelope JSON estructurado:
 
 ```json
 {
-  "type": "HANDSHAKE | HEARTBEAT | TELEMETRY | COMMAND | COMMAND_ACK",
-  "agent_id": "win-station-lab-01",
-  "timestamp": "2026-10-22T21:14:13.800Z",
+  "type": "HANDSHAKE | HEARTBEAT | TELEMETRY | COMMAND | COMMAND_ACK | ERROR",
+  "agent_id": "node-000c296def32",
+  "timestamp": "2026-12-03T01:24:43.080Z",
   "payload": { ... }
 }
 ```
 
 ### 4.1. Handshake (Agente -> Servidor)
 Emitido inmediatamente tras el establecimiento de la sesión de socket:
-* `hostname`, `primary_mac`, `ips`, `os`, `arch`, `auth_token`
-* Estado actual de UWF y memoria física total/libre.
+* `agent_id`, `hostname`, `primary_mac`, `ips`, `os`, `arch`, `auth_token`
+* `status` (`ONLINE` | `BLOQUEADO`), `is_locked`, estado `uwf`, `memory` y `last_screenshot` inicial.
 
 ### 4.2. Telemetría en Vivo (Agente -> Servidor)
-Emitido periódicamente (cada 5 segundos):
+Emitida periódicamente (cada 4 segundos en el agente PowerShell):
+* `status`, `is_locked`
 * `memory`: `{ total_mb, free_mb, used_mb, usage_percent }`
 * `uptime_sec`: Segundos activo desde el boot.
-* `uwf`: `{ filter_enabled, next_session_state, overlay_used_mb, overlay_max_mb, volume_protected, file_exclusions, needs_restart }`
+* `uwf`: `{ available, filter_enabled, next_session_state, overlay_type, overlay_used_mb, overlay_max_mb, volume_protected, protected_volume, file_exclusions, needs_restart }`
 
 ### 4.3. Despacho de Comandos (Servidor -> Agente)
 * `command_id`: Identificador único correlacionable.
 * `action`:
-  - `FREEZE`: Activa UWF para la próxima sesión.
-  - `UNFREEZE`: Desactiva UWF para mantenimiento.
-  - `REBOOT`: Ejecuta `shutdown.exe /r /t 3`.
-  - `SHUTDOWN`: Ejecuta `shutdown.exe /s /t 3`.
+  - `FREEZE`: Activa UWF y protege `C:` para la próxima sesión.
+  - `UNFREEZE`: Desactiva UWF para la próxima sesión (Descongelado).
+  - `LOCK` / `UNLOCK`: Muestra u oculta la pantalla de bloqueo UNIFRANZ en el cliente.
+  - `SUSPEND`: Pone la estación en suspensión/reposo.
+  - `SCREENSHOT`: Captura pantalla real del escritorio activo en formato `data:image/jpeg;base64,...`.
+  - `VERIFY`: Retorna reporte en vivo de hardware, red, PID del servicio y estado UWF.
+  - `REBOOT` / `SHUTDOWN`: Reinicia o apaga el equipo (`shutdown.exe`).
   - `ADD_EXCLUSION`: Añade ruta a la lista persistente de UWF.
-* El agente responde con un paquete `COMMAND_ACK` que resuelve la promesa en el backend.
+* El agente responde con un paquete `COMMAND_ACK` (incluyendo `action`) que resuelve la promesa en el backend y actualiza el estado en tiempo real hacia `/ws/admin`.
 
 ---
 
@@ -121,5 +149,5 @@ El estándar Magic Packet consiste en una secuencia de sincronización de 6 byte
 
 $$\text{Packet} = \underbrace{\text{FF FF FF FF FF FF}}_{6 \text{ bytes}} + \underbrace{\text{MAC} + \text{MAC} + \dots + \text{MAC}}_{16 \times 6 = 96 \text{ bytes}}$$
 
-* **Despacho:** Socket UDP en broadcast (`255.255.255.255:9` o `192.168.1.255:9`).
-* **Tolerancia a pérdidas:** Envío en ráfagas de 3 paquetes con espaciado de 100 ms.
+* **Despacho:** Socket UDP en broadcast (`255.255.255.255:9` o broadcast de subred).
+* **Tolerancia a pérdidas:** Envío en ráfagas de 3 paquetes con espaciado de 100 ms, con soporte adicional de arranque automático para máquinas virtuales VMware Workstation cuando aplica.

@@ -89,11 +89,13 @@ DeviceAgent.exe -run
 
 ## 🛡️ Funcionalidades del Panel Web
 
-1. **Visibilidad en Vivo:** Monitoreo en tiempo real de RAM, estado del filtro UWF, volumen protegido y consumo del overlay de escrituras en memoria RAM.
+1. **Visibilidad en Vivo:** Monitoreo en tiempo real de RAM, estado del filtro UWF, volumen protegido, consumo del overlay en RAM y estados de estación (`ONLINE`, `BLOQUEADO`, `SUSPENDIDO`, `OFFLINE`).
 2. **Acciones por Estación:**
-   - ❄️ **Congelar:** Activa UWF (`uwfmgr filter enable`).
-   - 🛠️ **Mantenimiento:** Desactiva UWF (`uwfmgr filter disable`).
-   - 🔄 **Reiniciar:** Emite reinicio seguro (`shutdown /r /t 3`) purgando escrituras temporales.
+   - 🩺 **Verificar Conexión & Parámetros:** Diagnóstico integral de WebSocket, WoL, energía, UWF, pantalla de bloqueo y telemetría.
+   - 🔒 **Bloquear / Desbloquear:** Muestra u oculta la pantalla de bloqueo UNIFRANZ en el cliente.
+   - 🖥️ **Pantalla:** Visualización en vivo del escritorio remoto y mosaico de pantallas.
+   - ❄️ **Congelar / Descongelar:** Activa o desactiva UWF (`uwfmgr filter enable` / `disable`).
+   - 🔄 **Reiniciar / 💤 Suspender:** Reinicio seguro purgando el overlay, o suspensión/standby.
    - ⚡ **Wake-on-LAN:** Emite Magic Packet UDP al equipo.
    - ℹ️ **Detalles & Exclusiones:** Consulta y añade rutas persistentes (`file add-exclusion`).
-3. **Comandos Masivos:** Despacho simultáneo a todo el laboratorio con un solo clic.
+3. **Comandos Masivos y Autodetección:** Despacho simultáneo a todo el laboratorio y sondeo automático por IP (`/api/network/probe`).
