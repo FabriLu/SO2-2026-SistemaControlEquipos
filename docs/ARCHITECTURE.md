@@ -151,3 +151,18 @@ $$\text{Packet} = \underbrace{\text{FF FF FF FF FF FF}}_{6 \text{ bytes}} + \und
 
 * **Despacho:** Socket UDP en broadcast (`255.255.255.255:9` o broadcast de subred).
 * **Tolerancia a pérdidas:** Envío en ráfagas de 3 paquetes con espaciado de 100 ms, con soporte adicional de arranque automático para máquinas virtuales VMware Workstation cuando aplica.
+
+---
+
+## 6. Arquitectura Base y Comparativa con MeshCentral
+
+El diseño de FrostGuard toma como **modelo arquitectónico base** la especificación de **MeshCentral v2** ([MeshCentral Design & Architecture](https://docs.meshcentral.com/design/)), adaptando su patrón de administración remota en tiempo real sobre Node.js y WebSockets a las necesidades específicas de congelamiento de estado con **UWF**, **Wake-on-LAN** y control de aula **UNIFRANZ**. *(Nota: FrostGuard no depende ni ejecuta binarios de MeshCentral; reimplementa de forma ligera y especializada su arquitectura base).*
+
+| Dimensión (`docs.meshcentral.com/design/`) | Diseño Base de MeshCentral v2 | Implementación en FrostGuard |
+| :--- | :--- | :--- |
+| **Tríada de componentes** | **Web Application** (navegador) + **Server** (Node.js) + **MeshAgent** (servicio en segundo plano). | **Panel SPA** (`server/public/app.js`) + **Servidor Node.js/Express** (`server/src/index.js`) + **Servicio Windows `DeviceFreezeAgent`** (`install.ps1` / `agent.ps1` y base Go en `agent/`). |
+| **Protocolo de comunicación** | **WebSockets persistentes** en lugar de polling HTTP continuo, con intercambio **JSON-over-WebSocket** para control, estados y heartbeats. | **WebSockets persistentes** (`/ws/agent` y `/ws/admin` en `server/src/websocket/hub.js`) con envelopes **JSON tipados** (`HANDSHAKE`, `TELEMETRY`, `HEARTBEAT`, `COMMAND`, `COMMAND_ACK`). |
+| **Flujo de sesiones** | **Sesiones retransmitidas por el servidor (Server-Relayed)** por defecto para atravesar NAT/firewalls; canal P2P WebRTC opcional para streams pesados. | **Retransmisión vía Servidor Central** (`WebSocketHub` enlaza comandos y pantallas entre `/ws/admin` y `/ws/agent` sin abrir puertos en los clientes); visor con captura JPEG + fallback SVG. |
+| **Persistencia de inventario** | Servidor Node.js con MongoDB, PostgreSQL o NeDB/SQLite. | `NodeStore` en memoria con persistencia ligera en JSON (`server/data/nodes.json`). |
+| **Seguridad en conexión** | TLS con verificación mutua de certificados/hashes entre servidor y agente. | Autenticación por token (`Authorization: Bearer` / `auth_token` en `HANDSHAKE`) sobre LAN/WebSocket (`ws://`, extensible a `wss://`/TLS). |
+| **Especialización funcional** | Plataforma RMM general multi-plataforma (escritorio interactivo, archivos, Intel AMT). | Especializado en **Restore-on-Reboot (Windows UWF `uwfmgr.exe`)**, **Wake-on-LAN UDP**, **bloqueo de pantalla UNIFRANZ** y **diagnóstico integral de 6 pilares (`/verify`)**. |

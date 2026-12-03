@@ -1,7 +1,7 @@
 # Plan Maestro de Desarrollo por Fases
 ## Sistema de Gestión, Congelamiento de Estado (Restore-on-Reboot) y Wake-on-LAN (FrostGuard)
 
-Este documento define la hoja de ruta de implementación estructurada en **6 fases progresivas**. Cada fase es autónoma, testeable, incluye pruebas unitarias automatizadas, guías de verificación manual y datos simulados (*fixtures/fake data*).
+Este documento define la hoja de ruta de implementación estructurada en **6 fases progresivas**. Cada fase es autónoma, testeable, incluye pruebas unitarias automatizadas, guías de verificación manual y datos simulados (*fixtures/fake data*). La arquitectura cliente-servidor adopta como base el patrón de **MeshCentral** (tríada navegador–servidor Node.js–agente en servicio con mensajería JSON-over-WebSocket retransmitida por el servidor; ver comparativa en [ARCHITECTURE.md](ARCHITECTURE.md#6-arquitectura-base-y-comparativa-con-meshcentral)).
 
 ---
 

@@ -1,6 +1,6 @@
 # FrostGuard: Sistema Centralizado de Gestión, Wake-on-LAN y Congelamiento UWF (Restore-on-Reboot)
 
-Sistema cliente-servidor para la administración de estaciones de trabajo Windows, control remoto de encendido (**Wake-on-LAN**) y protección de estado (**Restore-on-Reboot**) mediante el filtro nativo de Microsoft **Unified Write Filter (UWF)**.
+Sistema cliente-servidor para la administración de estaciones de trabajo Windows, control remoto de encendido (**Wake-on-LAN**) y protección de estado (**Restore-on-Reboot**) mediante el filtro nativo de Microsoft **Unified Write Filter (UWF)**. Su diseño toma como arquitectura base el modelo Browser–Node.js Server–Agent sobre WebSockets de **MeshCentral** (ver comparativa en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#6-arquitectura-base-y-comparativa-con-meshcentral)).
 
 ---
 
