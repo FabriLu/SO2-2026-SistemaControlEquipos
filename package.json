@@ -1,0 +1,17 @@
+{
+  "name": "frostguard-root",
+  "version": "1.0.0",
+  "description": "FrostGuard - Sistema de Gestión, Congelamiento UWF y Wake-on-LAN",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npm start --prefix server",
+    "dev": "npm run dev --prefix server",
+    "test": "npm test --prefix server",
+    "test:phase1": "npm run test:phase1 --prefix server",
+    "test:phase2": "npm run test:phase2 --prefix server",
+    "test-sim": "npm run test-sim --prefix server",
+    "fake-data:phase1": "node scripts/fake-data-fase1.js",
+    "wol:listener": "node scripts/test-wol-listener.js 9"
+  }
+}

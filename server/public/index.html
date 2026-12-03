@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FrostGuard - Centro de Gestión UWF & Wake-on-LAN</title>
+  <meta name="description" content="Plataforma de administración centralizada, encendido remoto WoL y congelamiento de estado Restore-on-Reboot con Unified Write Filter (UWF)">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Header Principal -->
+  <header class="app-header">
+    <div class="header-left">
+      <div class="logo-container">
+        <div class="logo-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+            <circle cx="12" cy="12" r="10"/>
+            <path d="m4.93 4.93 4.24 4.24M14.83 14.83l4.24 4.24M14.83 9.17l4.24-4.24M4.93 19.07l4.24-4.24"/>
+          </svg>
+        </div>
+        <div class="logo-text">
+          <span class="brand-title">FROSTGUARD <span class="brand-badge">UNIFRANZ</span></span>
+          <span class="brand-subtitle">Restore-on-Reboot &amp; WoL Management System</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="header-center">
+      <div class="search-box">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="text" id="searchInput" placeholder="Buscar por Hostname, IP o MAC...">
+      </div>
+    </div>
+
+    <div class="header-right">
+      <div class="connection-status" id="wsStatusBadge">
+        <span class="status-dot pulsing"></span>
+        <span class="status-label">Enlace en Vivo</span>
+      </div>
+      <button class="btn btn-secondary" id="btnOpenManualWol">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+        Wake-on-LAN Manual
+      </button>
+      <button class="btn btn-primary" id="btnOpenAddNode">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+        Registrar Estación
+      </button>
+    </div>
+  </header>
+
+  <!-- Contenedor Principal -->
+  <main class="app-main">
+    <!-- Fila de Métricas / KPIs -->
+    <section class="kpi-grid">
+      <div class="kpi-card" id="kpiTotal">
+        <div class="kpi-icon-wrap icon-blue">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+        </div>
+        <div class="kpi-content">
+          <span class="kpi-label">Total Estaciones</span>
+          <span class="kpi-value" id="kpiTotalVal">0</span>
+        </div>
+      </div>
+
+      <div class="kpi-card" id="kpiOnline">
+        <div class="kpi-icon-wrap icon-green">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+            <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+            <line x1="12" y1="20" x2="12.01" y2="20"></line>
+          </svg>
+        </div>
+        <div class="kpi-content">
+          <span class="kpi-label">En Línea</span>
+          <span class="kpi-value" id="kpiOnlineVal">0</span>
+        </div>
+      </div>
+
+      <div class="kpi-card" id="kpiFrozen">
+        <div class="kpi-icon-wrap icon-cyan">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="2" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="m20 16-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/>
+          </svg>
+        </div>
+        <div class="kpi-content">
+          <span class="kpi-label">UWF Congeladas</span>
+          <span class="kpi-value" id="kpiFrozenVal">0</span>
+        </div>
+      </div>
+
+      <div class="kpi-card" id="kpiLocked">
+        <div class="kpi-icon-wrap icon-amber">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <div class="kpi-content">
+          <span class="kpi-label">Bloqueadas</span>
+          <span class="kpi-value" id="kpiLockedVal">0</span>
+        </div>
+      </div>
+
+      <div class="kpi-card" id="kpiSuspended">
+        <div class="kpi-icon-wrap icon-indigo">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </div>
+        <div class="kpi-content">
+          <span class="kpi-label">Suspendidas</span>
+          <span class="kpi-value" id="kpiSuspendedVal">0</span>
+        </div>
+      </div>
+
+      <div class="kpi-card" id="kpiRestart">
+        <div class="kpi-icon-wrap icon-purple">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+        </div>
+        <div class="kpi-content">
+          <span class="kpi-label">Reinicio Pendiente</span>
+          <span class="kpi-value" id="kpiRestartVal">0</span>
+        </div>
+      </div>
+
+      <div class="kpi-card" id="kpiOverlay">
+        <div class="kpi-icon-wrap icon-rose">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+          </svg>
+        </div>
+        <div class="kpi-content">
+          <span class="kpi-label">Overlay Total RAM</span>
+          <span class="kpi-value" id="kpiOverlayVal">0 MB</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Barra de Control y Acciones Masivas -->
+    <section class="toolbar-section">
+      <div class="filter-tabs">
+        <button class="filter-btn active" data-filter="all" id="filterAll">Todos (<span id="countAll">0</span>)</button>
+        <button class="filter-btn" data-filter="online" id="filterOnline">En Línea (<span id="countOnline">0</span>)</button>
+        <button class="filter-btn" data-filter="locked" id="filterLocked">Bloqueados (<span id="countLocked">0</span>)</button>
+        <button class="filter-btn" data-filter="suspended" id="filterSuspended">Suspendidos (<span id="countSuspended">0</span>)</button>
+        <button class="filter-btn" data-filter="frozen" id="filterFrozen">Congelados (<span id="countFrozen">0</span>)</button>
+        <button class="filter-btn" data-filter="offline" id="filterOffline">Apagados (<span id="countOffline">0</span>)</button>
+      </div>
+
+      <div class="batch-actions">
+        <span class="batch-title">Acciones Masivas:</span>
+        <button class="btn btn-sm btn-cyan" id="btnBatchFreeze" title="Activar filtro UWF en todas las estaciones">
+          ❄️ Congelar Todas
+        </button>
+        <button class="btn btn-sm btn-amber" id="btnBatchLock" title="Bloquear pantallas en todas las estaciones">
+          🔒 Bloquear Todas
+        </button>
+        <button class="btn btn-sm btn-secondary" id="btnBatchUnlock" title="Desbloquear pantallas en todas las estaciones">
+          🔓 Desbloquear Todas
+        </button>
+        <button class="btn btn-sm btn-green" id="btnBatchWol" title="Enviar Magic Packet a todas las MAC registradas">
+          ⚡ Encender Todas (WoL)
+        </button>
+        <button class="btn btn-sm btn-purple" id="btnBatchReboot" title="Reiniciar todas las estaciones">
+          🔄 Reiniciar Todas
+        </button>
+      </div>
+
+      <div class="view-switcher">
+        <button class="view-btn active" id="viewModeCards" title="Vista estándar de tarjetas">
+          📋 Tarjetas
+        </button>
+        <button class="view-btn" id="viewModeScreens" title="Mosaico de escritorios remotos en vivo">
+          🖥️ Mosaico Pantallas
+        </button>
+      </div>
+    </section>
+
+    <!-- Cuadrícula de Estaciones -->
+    <section class="stations-section">
+      <div class="stations-grid" id="stationsGrid">
+        <!-- Renderizado dinámico vía app.js -->
+      </div>
+      <div class="empty-state hidden" id="emptyState">
+        <div class="empty-icon">🖥️</div>
+        <h3>No se encontraron estaciones</h3>
+        <p>Asegúrese de iniciar el agente en las máquinas cliente o registre una manualmente.</p>
+        <button class="btn btn-primary" id="btnEmptyAdd">Registrar Estación</button>
+      </div>
+    </section>
+
+    <!-- Consola de Eventos en Tiempo Real (Live Log) -->
+    <section class="console-section">
+      <div class="console-header">
+        <div class="console-title">
+          <span class="terminal-dot"></span>
+          <span>Consola de Telemetría y Despacho en Vivo</span>
+        </div>
+        <div class="console-actions">
+          <button class="btn-icon" id="btnClearLogs" title="Limpiar Consola">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            </svg>
+          </button>
+          <button class="btn-icon" id="btnToggleConsole" title="Minimizar/Expandir">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="console-body" id="consoleLogs">
+        <div class="log-entry system">[SISTEMA] Consola inicializada. Esperando telemetría de agentes...</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: Detalles de Estación & UWF -->
+  <div class="modal-overlay hidden" id="modalStationDetail">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="modalHostTitle">Detalles del Equipo</h2>
+          <span class="modal-subtitle" id="modalNodeId">node-id</span>
+        </div>
+        <button class="btn-close" id="btnCloseDetail">&times;</button>
+      </div>
+      <div class="modal-body" id="modalDetailBody">
+        <!-- Contenido inyectado dinámicamente -->
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Wake-on-LAN Manual -->
+  <div class="modal-overlay hidden" id="modalWolManual">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2>⚡ Enviar Wake-on-LAN Manual</h2>
+        <button class="btn-close" id="btnCloseWolModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="formWolManual">
+          <div class="form-group">
+            <label for="wolMacInput">Dirección MAC de Destino:</label>
+            <input type="text" id="wolMacInput" placeholder="00:11:22:33:44:55 o 00-11-22-33-44-55" required>
+            <small>12 caracteres hexadecimales de la tarjeta física de red.</small>
+          </div>
+          <div class="form-group">
+            <label for="wolBroadcastInput">IP Broadcast (Subred):</label>
+            <input type="text" id="wolBroadcastInput" value="255.255.255.255">
+            <small>Ejemplo: 192.168.1.255 o 255.255.255.255</small>
+          </div>
+          <div class="form-group">
+            <label for="wolPortInput">Puerto UDP:</label>
+            <input type="number" id="wolPortInput" value="9" min="1" max="65535">
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="btnCancelWol">Cancelar</button>
+            <button type="submit" class="btn btn-primary" id="btnSubmitWol">⚡ Emitir Magic Packet</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Registro y Detección Automática de Estación -->
+  <div class="modal-overlay hidden" id="modalAddNode">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2>🖥️ Registrar Estación en Red</h2>
+        <button class="btn-close" id="btnCloseAddNode">&times;</button>
+      </div>
+      <div class="modal-body">
+        <!-- Sección de Autodetección Automática por IP -->
+        <div class="discovery-box">
+          <label for="probeIpInput"><strong>🔍 Autodetectar Equipo por IP:</strong></label>
+          <div class="input-with-button">
+            <input type="text" id="probeIpInput" placeholder="Ej: 192.168.1.150 o cualquier IP">
+            <button type="button" class="btn btn-primary" id="btnProbeIp">
+              Sondear
+            </button>
+          </div>
+          <small class="text-muted">Introduce la IP para obtener automáticamente MAC, Hostname y Fabricante de la tarjeta.</small>
+          
+          <div id="probeResultBox" class="probe-result-box hidden">
+            <!-- Rellenado dinámicamente -->
+          </div>
+        </div>
+
+        <div class="modal-divider"><span>o rellenar manualmente</span></div>
+
+        <form id="formAddNode">
+          <div class="form-group">
+            <label for="nodeHostnameInput">Nombre de Equipo (Hostname):</label>
+            <input type="text" id="nodeHostnameInput" placeholder="LAB-PC-01" required>
+          </div>
+          <div class="form-group">
+            <label for="nodeMacInput">Dirección MAC:</label>
+            <input type="text" id="nodeMacInput" placeholder="00:50:56:C0:00:08" required>
+          </div>
+          <div class="form-group">
+            <label for="nodeIpInput">Dirección IP Primaria (Opcional):</label>
+            <input type="text" id="nodeIpInput" placeholder="192.168.1.100">
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="btnCancelAddNode">Cancelar</button>
+            <button type="submit" class="btn btn-primary" id="btnSubmitAddNode">Guardar Estación</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <!-- MODAL: Visor de Escritorio Remoto -->
+  <div class="modal-overlay hidden" id="modalScreenViewer">
+    <div class="modal-card modal-screen">
+      <div class="modal-header">
+        <div class="screen-modal-info">
+          <div class="screen-modal-title">
+            <span class="live-dot-pulse"></span>
+            <h2 id="screenViewerTitle">Escritorio Remoto</h2>
+            <span class="badge badge-online" id="screenViewerBadge">EN LÍNEA</span>
+          </div>
+          <span class="modal-subtitle" id="screenViewerSubtitle">Cargando telemetría...</span>
+        </div>
+        <div class="screen-modal-top-actions">
+          <button class="btn btn-sm btn-icon" id="btnScreenFullscreen" title="Pantalla Completa">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+            </svg>
+          </button>
+          <button class="btn-close" id="btnCloseScreenViewer">&times;</button>
+        </div>
+      </div>
+
+      <!-- Barra de herramientas del visor -->
+      <div class="screen-toolbar">
+        <div class="screen-toolbar-left">
+          <button class="btn btn-sm btn-primary" id="btnRefreshScreen">
+            🔄 Capturar Ahora
+          </button>
+          <div class="screen-auto-refresh">
+            <label for="selectScreenInterval">Auto-refresco:</label>
+            <select id="selectScreenInterval">
+              <option value="0">Desactivado</option>
+              <option value="2000" selected>Cada 2s</option>
+              <option value="5000">Cada 5s</option>
+              <option value="10000">Cada 10s</option>
+            </select>
+          </div>
+          <span class="screen-last-updated" id="screenLastUpdated">Actualizado: --:--:--</span>
+        </div>
+
+        <div class="screen-toolbar-right">
+          <button class="btn btn-sm btn-secondary" id="btnDownloadScreenshot" title="Descargar imagen del escritorio">
+            💾 Guardar PNG
+          </button>
+          <div class="screen-quick-commands">
+            <button class="btn btn-sm btn-cyan" id="btnScreenFreeze" title="Congelar esta estación">
+              ❄️ Congelar
+            </button>
+            <button class="btn btn-sm btn-amber" id="btnScreenLock" title="Bloquear pantalla de la estación">
+              🔒 Bloquear
+            </button>
+            <button class="btn btn-sm btn-secondary" id="btnScreenUnlock" title="Desbloquear pantalla">
+              🔓 Desbloquear
+            </button>
+            <button class="btn btn-sm btn-purple" id="btnScreenReboot" title="Reiniciar estación">
+              🔄 Reiniciar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-body screen-modal-body">
+        <div class="screen-container" id="screenContainer">
+          <div class="screen-loading-overlay hidden" id="screenLoadingOverlay">
+            <div class="spinner"></div>
+            <span>Capturando escritorio de la máquina...</span>
+          </div>
+          <img id="screenViewerImage" class="screen-image-display" src="" alt="Escritorio Remoto de la Estación">
+        </div>
+      </div>
+
+      <div class="screen-modal-footer">
+        <div class="screen-specs-bar" id="screenSpecsBar">
+          <span>Resolución: <strong>1920x1080 (16:9)</strong></span>
+          <span>RAM: <strong id="screenSpecRam">-- / -- MB</strong></span>
+          <span>Overlay UWF: <strong id="screenSpecOverlay">-- MB</strong></span>
+          <span>Filtro: <strong id="screenSpecUwf">--</strong></span>
+          <span>Uptime: <strong id="screenSpecUptime">--</strong></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Verificación y Diagnóstico Integral de Parámetros -->
+  <div class="modal-overlay hidden" id="modalVerify">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <div class="verify-modal-header-left">
+          <div class="verify-icon-pulse">🩺</div>
+          <div>
+            <h2 id="modalVerifyHostTitle">Verificación de Conexión y Parámetros</h2>
+            <span class="modal-subtitle" id="modalVerifySubtitle">Evaluando capacidades para todas las gestiones...</span>
+          </div>
+        </div>
+        <button class="btn-close" id="btnCloseVerifyModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <!-- Resumen de Preparación / Score -->
+        <div class="verify-summary-card" id="verifySummaryCard">
+          <div class="verify-score-circle" id="verifyScoreCircle">
+            <span id="verifyScoreVal">--%</span>
+          </div>
+          <div class="verify-summary-info">
+            <div class="verify-summary-title" id="verifySummaryTitle">Comprobando capacidades...</div>
+            <p class="verify-summary-desc" id="verifySummaryDesc">Sondeando parámetros de WoL, reinicio, apagado, UWF y pantalla...</p>
+          </div>
+        </div>
+
+        <!-- Lista detallada de checks -->
+        <div class="verify-checklist" id="verifyChecklist">
+          <!-- Inyectado dinámicamente -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnCloseVerifyBtn">Cerrar</button>
+        <button type="button" class="btn btn-cyan" id="btnRecheckVerify">🔄 Re-verificar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notificaciones Toast -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

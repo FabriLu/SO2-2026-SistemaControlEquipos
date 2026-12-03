@@ -1,0 +1,34 @@
+[
+  {
+    "id": "node-windows-10-vm",
+    "hostname": "DESKTOP-7DBA1D6",
+    "primary_mac": "00:0C:29:6D:EF:32",
+    "ips": [
+      "192.168.100.166"
+    ],
+    "os": "Microsoft Windows 10 Enterprise LTSC",
+    "arch": "amd64",
+    "uwf": {
+      "file_exclusions": [],
+      "volume_protected": false,
+      "overlay_type": "NONE",
+      "overlay_used_mb": 0,
+      "is_simulated": false,
+      "note": "uwfmgr.exe no encontrado en esta edicion. Requiere habilitar la caracteristica opcional UWF.",
+      "needs_restart": false,
+      "filter_enabled": false,
+      "next_session_state": false,
+      "overlay_max_mb": 0,
+      "protected_volume": "C:",
+      "available": false
+    },
+    "memory": {
+      "total_mb": 2047,
+      "free_mb": 1023,
+      "used_mb": 1024,
+      "usage_percent": 50
+    },
+    "registered_at": "2026-12-02T23:44:38.957Z",
+    "last_seen": "2026-12-03T01:14:52.025Z"
+  }
+]
