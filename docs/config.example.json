@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/Ylianst/MeshCentral/master/meshcentral-config-schema.json",
   "settings": {
-    "LANonly": true,
+    "LANonly": false,
     "port": 443,
     "redirPort": 80,
     "exactPorts": true,
