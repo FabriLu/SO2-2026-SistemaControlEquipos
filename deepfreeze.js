@@ -134,7 +134,11 @@ module.exports.deepfreeze = function (parent) {
                     data: cached,
                     online: (webserver.wsagents[node._id] != null)
                 });
-                if (command.refresh === true && webserver.wsagents[node._id] != null) {
+                var shouldQuery = (command.refresh === true) && (webserver.wsagents[node._id] != null);
+                if (shouldQuery && command.autoRefresh === true && cached && cached.updatedAt && (Date.now() - cached.updatedAt < 5000)) {
+                    shouldQuery = false;
+                }
+                if (shouldQuery) {
                     webserver.wsagents[node._id].send(JSON.stringify({
                         action: 'plugin',
                         plugin: 'win-deepfreeze',
@@ -503,7 +507,8 @@ module.exports.deepfreeze = function (parent) {
                 plugin: 'deepfreeze',
                 method: 'getDeviceStatus',
                 nodeid: currentNode._id,
-                refresh: ((currentNode.conn & 1) !== 0)
+                refresh: ((currentNode.conn & 1) !== 0),
+                autoRefresh: true
             });
         }
     };
@@ -542,15 +547,34 @@ module.exports.deepfreeze = function (parent) {
     obj.onPluginMessage = function (server, message) {
         if (!pluginHandler.deepfreeze._cache) pluginHandler.deepfreeze._cache = {};
         if (!pluginHandler.deepfreeze._groupMessages) pluginHandler.deepfreeze._groupMessages = {};
+        if (!pluginHandler.deepfreeze._refreshing) pluginHandler.deepfreeze._refreshing = {};
 
         if (message.subAction === 'deviceStatus') {
             if (message.data) {
-                pluginHandler.deepfreeze._cache[message.nodeid] = message.data;
+                var isRef = !!pluginHandler.deepfreeze._refreshing[message.nodeid];
+                var merged = message.data;
+                if (isRef) {
+                    merged = {
+                        nodeid: message.data.nodeid,
+                        meshid: message.data.meshid,
+                        op: message.data.op,
+                        success: true,
+                        message: 'Consultando estado UWF en el equipo...',
+                        uwf: message.data.uwf,
+                        updatedAt: message.data.updatedAt
+                    };
+                }
+                pluginHandler.deepfreeze._cache[message.nodeid] = merged;
             }
             if (typeof currentNode !== 'undefined' && currentNode && currentNode._id === message.nodeid) {
                 pluginHandler.deepfreeze.dfRenderDevice(message.nodeid);
             }
         } else if (message.subAction === 'opFeedback') {
+            delete pluginHandler.deepfreeze._refreshing[message.nodeid];
+            if (pluginHandler.deepfreeze._refreshTimers && pluginHandler.deepfreeze._refreshTimers[message.nodeid]) {
+                clearTimeout(pluginHandler.deepfreeze._refreshTimers[message.nodeid]);
+                delete pluginHandler.deepfreeze._refreshTimers[message.nodeid];
+            }
             var existing = pluginHandler.deepfreeze._cache[message.nodeid] || { nodeid: message.nodeid, uwf: null };
             existing.message = message.message;
             existing.success = message.success;
@@ -578,8 +602,15 @@ module.exports.deepfreeze = function (parent) {
 
     obj.onUwfEvent = function (message) {
         if (!pluginHandler.deepfreeze._cache) pluginHandler.deepfreeze._cache = {};
+        if (!pluginHandler.deepfreeze._refreshing) pluginHandler.deepfreeze._refreshing = {};
         var ev = (message && message.event) ? message.event : message;
         if (!ev || !ev.nodeid) return;
+
+        delete pluginHandler.deepfreeze._refreshing[ev.nodeid];
+        if (pluginHandler.deepfreeze._refreshTimers && pluginHandler.deepfreeze._refreshTimers[ev.nodeid]) {
+            clearTimeout(pluginHandler.deepfreeze._refreshTimers[ev.nodeid]);
+            delete pluginHandler.deepfreeze._refreshTimers[ev.nodeid];
+        }
 
         var prevEv = pluginHandler.deepfreeze._cache[ev.nodeid];
         pluginHandler.deepfreeze._cache[ev.nodeid] = {
@@ -602,6 +633,26 @@ module.exports.deepfreeze = function (parent) {
 
     obj.dfRefreshDevice = function (nodeid) {
         if (!pluginHandler.deepfreeze._cache) pluginHandler.deepfreeze._cache = {};
+        if (!pluginHandler.deepfreeze._refreshing) pluginHandler.deepfreeze._refreshing = {};
+        if (!pluginHandler.deepfreeze._refreshTimers) pluginHandler.deepfreeze._refreshTimers = {};
+
+        pluginHandler.deepfreeze._refreshing[nodeid] = Date.now();
+        if (pluginHandler.deepfreeze._refreshTimers[nodeid]) {
+            clearTimeout(pluginHandler.deepfreeze._refreshTimers[nodeid]);
+        }
+        pluginHandler.deepfreeze._refreshTimers[nodeid] = setTimeout(function () {
+            if (!pluginHandler.deepfreeze._refreshing || !pluginHandler.deepfreeze._refreshing[nodeid]) return;
+            delete pluginHandler.deepfreeze._refreshing[nodeid];
+            delete pluginHandler.deepfreeze._refreshTimers[nodeid];
+            var st = pluginHandler.deepfreeze._cache[nodeid] || { nodeid: nodeid, uwf: null };
+            st.success = false;
+            st.message = 'La consulta excedió el tiempo de espera (15s). Verifica si el equipo acaba de instalar UWF o pulsa "Actualizar estado" nuevamente.';
+            pluginHandler.deepfreeze._cache[nodeid] = st;
+            if (typeof currentNode !== 'undefined' && currentNode && currentNode._id === nodeid) {
+                pluginHandler.deepfreeze.dfRenderDevice(nodeid);
+            }
+        }, 15000);
+
         var cur = pluginHandler.deepfreeze._cache[nodeid] || { nodeid: nodeid, uwf: null };
         cur.message = 'Consultando estado UWF en el equipo...';
         cur.success = true;

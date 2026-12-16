@@ -292,6 +292,7 @@ test('win-deepfreeze.js aplica transiciones de configure_overlay sin violar inva
     const sandbox = {
         module: { exports: {} },
         setTimeout,
+        clearTimeout,
         require: (mod) => {
             if (mod === 'fs') return {
                 existsSync: (p) => /uwfmgr\.exe$/i.test(p) || /reg\.exe$/i.test(p),
@@ -373,4 +374,104 @@ test('win-deepfreeze.js aplica transiciones de configure_overlay sin violar inva
         assert.equal(res.success, true, res.message);
         assert.deepEqual(state, { type: c.type, max: c.maxMb, warn: c.warningMb, crit: c.criticalMb });
     }
+});
+
+test('status usa vía rápida win-registry + win-wmi-fixed + file get-exclusions sin lanzar reg.exe ni get-config', async () => {
+    const spawned = [];
+    const sandbox = {
+        module: { exports: {} },
+        setTimeout,
+        clearTimeout,
+        require: (mod) => {
+            if (mod === 'win-registry') return {
+                HKEY: { LocalMachine: 'HKLM' },
+                QueryKey: () => 0
+            };
+            if (mod === 'win-wmi-fixed') return {
+                query: (ns, wql) => {
+                    if (/UWF_Filter/.test(wql)) return [{ CurrentEnabled: true, NextEnabled: false }];
+                    if (/UWF_OverlayConfig/.test(wql)) return [
+                        { CurrentSession: true, Type: 0, MaximumSize: 1024 },
+                        { CurrentSession: false, Type: 1, MaximumSize: 2048 }
+                    ];
+                    if (/UWF_Overlay/.test(wql)) return [{ OverlayConsumption: 64, WarningOverlayThreshold: 512, CriticalOverlayThreshold: 900 }];
+                    if (/UWF_Volume/.test(wql)) return [{ CurrentSession: true, DriveLetter: 'C:', Protected: true }];
+                    return [];
+                }
+            };
+            if (mod === 'fs') return { existsSync: (p) => /uwfmgr\.exe$/i.test(p) };
+            if (mod === 'child_process') return {
+                execFile: (exePath, fullArgs) => {
+                    spawned.push(fullArgs.slice(1).join(' '));
+                    const child = new EventEmitter();
+                    child.stdin = { end: () => {} };
+                    child.stdout = new EventEmitter();
+                    child.stderr = new EventEmitter();
+                    process.nextTick(() => {
+                        child.stdout.emit('data', Buffer.from('FILE EXCLUSIONS\r\nC:\\Program Files\\Mesh Agent\r\n'));
+                        child.emit('exit', 0);
+                    });
+                    return child;
+                }
+            };
+            throw new Error(mod);
+        },
+        process: {
+            platform: 'win32',
+            cwd: () => 'C:\\Program Files\\Mesh Agent',
+            execPath: 'C:\\Program Files\\Mesh Agent\\MeshAgent.exe',
+            env: { SystemRoot: 'C:\\Windows' }
+        },
+        Buffer
+    };
+    vm.runInNewContext(winSrc, sandbox);
+    const res = await new Promise((resolve) => {
+        sandbox.module.exports.consoleaction({ op: 'status', requestId: 'fast1' }, 0xffffffff, 's1', { SendCommand: resolve });
+    });
+    assert.equal(res.success, true);
+    assert.equal(res.uwf.filter_enabled, true);
+    assert.equal(res.uwf.next_session_state, false);
+    assert.equal(res.uwf.overlay_type, 'RAM');
+    assert.equal(res.uwf.next_overlay_type, 'DISK');
+    assert.equal(res.uwf.next_overlay_max_mb, 2048);
+    assert.equal(res.uwf.fast_startup_disabled, true);
+    assert.equal(res.uwf.agent_excluded, true);
+    assert.deepEqual(spawned, ['file get-exclusions']);
+});
+
+test('execNative corta procesos colgados por timeout y libera el bloqueo _opBusy', async () => {
+    let killed = false;
+    const sandbox = {
+        module: { exports: {} },
+        setTimeout,
+        clearTimeout,
+        require: (mod) => {
+            if (mod === 'fs') return { existsSync: (p) => /uwfmgr\.exe$/i.test(p) };
+            if (mod === 'child_process') return {
+                execFile: () => {
+                    const child = new EventEmitter();
+                    child.stdin = { end: () => {} };
+                    child.stdout = new EventEmitter();
+                    child.stderr = new EventEmitter();
+                    child.kill = () => { killed = true; };
+                    return child;
+                }
+            };
+            throw new Error(mod);
+        },
+        process: {
+            platform: 'win32',
+            cwd: () => 'C:\\Program Files\\Mesh Agent',
+            execPath: 'C:\\Program Files\\Mesh Agent\\MeshAgent.exe',
+            env: { SystemRoot: 'C:\\Windows' }
+        },
+        Buffer
+    };
+    vm.runInNewContext(winSrc + '\n;module.exports._execNative = execNative;', sandbox);
+    const res = await new Promise((resolve) => {
+        sandbox.module.exports._execNative('C:\\Windows\\System32\\uwfmgr.exe', ['get-config'], (rc, out) => resolve({ rc, out }), 50);
+    });
+    assert.equal(killed, true);
+    assert.equal(res.rc, -2);
+    assert.match(res.out, /Timeout/);
 });

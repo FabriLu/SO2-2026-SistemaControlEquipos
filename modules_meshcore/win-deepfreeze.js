@@ -7,6 +7,7 @@
 'use strict';
 
 var _opBusy = {};
+var _pendingStatus = null;
 
 function getMeshAgent() {
     try { return require('MeshAgent'); } catch (e) { return null; }
@@ -52,35 +53,78 @@ function findPowerShellExe() {
         || (getWinRoot() + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
 }
 
-function execNative(exePath, args, cb) {
+function quoteWinArg(arg) {
+    var s = String(arg == null ? '' : arg);
+    if (s.length > 0 && !/[\s"]/.test(s)) { return s; }
+    return '"' + s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/g, '$1$1') + '"';
+}
+
+function execNative(exePath, args, cb, timeoutMs) {
     var parts = exePath.split('\\');
     var exeName = parts[parts.length - 1];
-    var fullArgs = [exeName].concat(args || []);
+    var fullArgs = [exeName];
+    var rawArgs = args || [];
+    for (var ai = 0; ai < rawArgs.length; ai++) {
+        fullArgs.push(quoteWinArg(rawArgs[ai]));
+    }
+
     var child;
+    var finished = false;
+    var timer = null;
+    function finish(code, out) {
+        if (finished) return;
+        finished = true;
+        if (timer) { try { clearTimeout(timer); } catch (e) { } timer = null; }
+        cb(code, out);
+    }
+
     try {
         child = require('child_process').execFile(exePath, fullArgs, {});
     } catch (ex) {
-        cb(-1, String(ex));
+        finish(-1, String(ex));
         return;
     }
+
+    try { if (child.stdin && typeof child.stdin.end === 'function') { child.stdin.end(); } } catch (e) { }
     child.stdout.str = '';
     child.stderr.str = '';
     child.stdout.on('data', function (c) { this.str += c.toString(); });
     child.stderr.on('data', function (c) { this.str += c.toString(); });
+    child.on('error', function (err) {
+        finish(-1, String(err));
+    });
     child.on('exit', function (code) {
         var out = ((child.stdout.str || '') + '\n' + (child.stderr.str || '')).replace(/\0/g, '');
-        cb((typeof code === 'number') ? code : 0, out);
+        finish((typeof code === 'number') ? code : 0, out);
     });
+
+    var limitMs = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 8000;
+    timer = setTimeout(function () {
+        try { if (typeof child.kill === 'function') { child.kill(); } } catch (e) { }
+        var partial = ((child.stdout.str || '') + '\n' + (child.stderr.str || '')).replace(/\0/g, '');
+        finish(-2, 'Timeout (' + Math.round(limitMs / 1000) + 's) ejecutando ' + exeName + (partial ? (': ' + cleanUwfOutput(partial)) : ''));
+    }, limitMs);
 }
 
 function checkFastStartupDisabled(cb) {
+    try {
+        var winReg = require('win-registry');
+        if (winReg && winReg.HKEY && typeof winReg.QueryKey === 'function') {
+            var val = winReg.QueryKey(winReg.HKEY.LocalMachine, 'SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power', 'HiberbootEnabled');
+            if (typeof val === 'number' || (typeof val === 'string' && /^\d+$/.test(val))) {
+                cb(Number(val) === 0);
+                return;
+            }
+        }
+    } catch (e) { }
+
     var regExe = findRegExe();
     execNative(regExe, ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power', '/v', 'HiberbootEnabled'], function (code, out) {
         if (code !== 0) { cb(false); return; }
         var m = out.match(/HiberbootEnabled\s+REG_DWORD\s+0x([0-9a-fA-F]+)/i);
         if (m && parseInt(m[1], 16) === 0) { cb(true); return; }
         cb(false);
-    });
+    }, 3500);
 }
 
 function parseMbFromLine(l) {
@@ -278,6 +322,117 @@ function parseUwfOutputs(rawConfig, rawOverlay, fastDisabled, agentDir) {
     };
 }
 
+function toBoolFlag(v) {
+    return (v === true || v === -1 || v === 1 || String(v).toLowerCase() === 'true' || v === '1');
+}
+
+function parseExclusionsText(rawText, agentDir) {
+    var lines = String(rawText || '').split(/\r?\n/);
+    var exclusions = [];
+    var seen = {};
+    var i;
+    for (i = 0; i < lines.length; i++) {
+        var t = lines[i].replace(/^\s+|\s+$/g, '');
+        var l = t.toLowerCase();
+        if (!t || t.charAt(t.length - 1) === ':' || l.indexOf('no file exclusions') >= 0 || l.indexOf('no hay exclusiones') >= 0) continue;
+        if (/^[A-Za-z]:\\/.test(t) || t.charAt(0) === '\\') {
+            var key = t.toLowerCase();
+            if (!seen[key]) { seen[key] = true; exclusions.push(t); }
+        }
+    }
+    var agentExcl = false;
+    var agentNorm = String(agentDir || '').replace(/\\+$/, '').toLowerCase();
+    var agentRel = agentNorm.replace(/^[a-z]:/, '');
+    for (i = 0; i < exclusions.length; i++) {
+        var en = String(exclusions[i]).replace(/\\+$/, '').toLowerCase();
+        if (en === agentNorm || en === agentRel || en.indexOf('mesh agent') >= 0) {
+            agentExcl = true;
+            break;
+        }
+    }
+    return { list: exclusions, agentExcluded: agentExcl };
+}
+
+function queryUwfViaWmi(fastDisabled, agentDir) {
+    var wmi = null;
+    try { wmi = require('win-wmi-fixed'); } catch (e) { return null; }
+    if (!wmi || typeof wmi.query !== 'function') return null;
+
+    var ns = 'ROOT\\standardcimv2\\embedded';
+    try {
+        var filters = wmi.query(ns, 'SELECT CurrentEnabled, NextEnabled FROM UWF_Filter', ['CurrentEnabled', 'NextEnabled'], false, 2500);
+        if (!filters || !filters.length) return null;
+        var fRow = filters[0];
+        var curFilter = toBoolFlag(fRow.CurrentEnabled);
+        var nextFilter = (fRow.NextEnabled !== undefined && fRow.NextEnabled !== null) ? toBoolFlag(fRow.NextEnabled) : curFilter;
+
+        var ovConfigs = wmi.query(ns, 'SELECT CurrentSession, Type, MaximumSize FROM UWF_OverlayConfig', ['CurrentSession', 'Type', 'MaximumSize'], false, 2500);
+        if (!ovConfigs || !ovConfigs.length) return null;
+
+        var curOvType = 'RAM';
+        var nextOvType = 'RAM';
+        var curOvMax = 1024;
+        var nextOvMax = 1024;
+        var hasNextCfg = false;
+        for (var ci = 0; ci < ovConfigs.length; ci++) {
+            var cfg = ovConfigs[ci];
+            var isCur = toBoolFlag(cfg.CurrentSession);
+            var tStr = (Number(cfg.Type) === 1) ? 'DISK' : 'RAM';
+            var szMb = Number(cfg.MaximumSize) || 1024;
+            if (isCur) { curOvType = tStr; curOvMax = szMb; }
+            else { nextOvType = tStr; nextOvMax = szMb; hasNextCfg = true; }
+        }
+        if (!hasNextCfg) { nextOvType = curOvType; nextOvMax = curOvMax; }
+
+        var ovStats = wmi.query(ns, 'SELECT OverlayConsumption, WarningOverlayThreshold, CriticalOverlayThreshold FROM UWF_Overlay', ['OverlayConsumption', 'WarningOverlayThreshold', 'CriticalOverlayThreshold'], false, 2500);
+        var usedMb = 0;
+        var warnMb = Math.min(512, Math.max(1, Math.floor(curOvMax / 2)));
+        var critMb = Math.max(warnMb, curOvMax - 64);
+        if (ovStats && ovStats.length > 0) {
+            var st = ovStats[0];
+            if (typeof st.OverlayConsumption === 'number') usedMb = Math.round(st.OverlayConsumption * 10) / 10;
+            if (typeof st.WarningOverlayThreshold === 'number' && st.WarningOverlayThreshold > 0) warnMb = st.WarningOverlayThreshold;
+            if (typeof st.CriticalOverlayThreshold === 'number' && st.CriticalOverlayThreshold > 0) critMb = st.CriticalOverlayThreshold;
+        }
+
+        var volProtected = false;
+        try {
+            var vols = wmi.query(ns, 'SELECT CurrentSession, DriveLetter, Protected FROM UWF_Volume', ['CurrentSession', 'DriveLetter', 'Protected'], false, 2500);
+            if (vols && vols.length) {
+                for (var vi = 0; vi < vols.length; vi++) {
+                    var dl = String(vols[vi].DriveLetter || '').toUpperCase();
+                    if (dl.indexOf('C:') >= 0 && toBoolFlag(vols[vi].CurrentSession) && toBoolFlag(vols[vi].Protected)) {
+                        volProtected = true;
+                    }
+                }
+            }
+        } catch (ve) { }
+
+        return {
+            available: true,
+            filter_enabled: curFilter,
+            next_session_state: nextFilter,
+            needs_restart: (curFilter !== nextFilter) || (curOvType !== nextOvType) || (curOvMax !== nextOvMax),
+            overlay_type: curOvType,
+            next_overlay_type: nextOvType,
+            overlay_used_mb: usedMb,
+            overlay_max_mb: curOvMax,
+            next_overlay_max_mb: nextOvMax,
+            overlay_warning_mb: warnMb,
+            next_overlay_warning_mb: warnMb,
+            overlay_critical_mb: critMb,
+            next_overlay_critical_mb: critMb,
+            volume_protected: volProtected,
+            protected_volume: 'C:',
+            file_exclusions: [],
+            fast_startup_disabled: !!fastDisabled,
+            agent_excluded: false
+        };
+    } catch (wmiErr) {
+        return null;
+    }
+}
+
 function queryUwfStatus(cb) {
     var uwfExe = findUwfExe();
     var agentDir = getAgentInstallDir();
@@ -307,6 +462,19 @@ function queryUwfStatus(cb) {
             return;
         }
 
+        var fastObj = queryUwfViaWmi(fastDisabled, agentDir);
+        if (fastObj) {
+            execNative(uwfExe, ['file', 'get-exclusions'], function (rcEx, rawEx) {
+                if (rcEx === 0 && rawEx) {
+                    var parsedEx = parseExclusionsText(rawEx, agentDir);
+                    fastObj.file_exclusions = parsedEx.list;
+                    fastObj.agent_excluded = parsedEx.agentExcluded;
+                }
+                cb(true, fastObj, '');
+            }, 4500);
+            return;
+        }
+
         execNative(uwfExe, ['get-config'], function (c1, rawCfg) {
             var lowerCfg = rawCfg.toLowerCase();
             if (c1 !== 0 || lowerCfg.indexOf('command failed') >= 0 || lowerCfg.indexOf('in progress') >= 0) {
@@ -319,8 +487,8 @@ function queryUwfStatus(cb) {
             execNative(uwfExe, ['overlay', 'get-consumption'], function (c2, rawOv) {
                 var uwfObj = parseUwfOutputs(rawCfg, rawOv, fastDisabled, agentDir);
                 cb(true, uwfObj, '');
-            });
-        });
+            }, 5000);
+        }, 8000);
     });
 }
 
@@ -451,7 +619,7 @@ function runPrepareWithDisablingFastStartup(op, requestId, meshObj) {
                     uwf: uwfObj
                 });
             });
-        });
+        }, 120000);
     });
 }
 
@@ -471,11 +639,15 @@ function runOp(op, targetPath, extraOverlay, requestId, meshObj) {
     }
 
     if (op === 'status') {
-        if (_opBusy['status']) return;
-        _opBusy['status'] = true;
+        var nowTs = Date.now();
+        if (_opBusy['status'] && (nowTs - _opBusy['status'] < 15000)) {
+            _pendingStatus = { requestId: requestId || null, meshObj: meshObj };
+            return;
+        }
+        _opBusy['status'] = nowTs;
         queryUwfStatus(function (ok, uwfObj, errTxt) {
-            _opBusy['status'] = false;
-            sendResponse(meshObj, {
+            _opBusy['status'] = 0;
+            var payload = {
                 action: 'plugin',
                 plugin: 'deepfreeze',
                 method: 'agentResult',
@@ -484,7 +656,16 @@ function runOp(op, targetPath, extraOverlay, requestId, meshObj) {
                 success: ok,
                 message: ok ? 'Estado UWF actualizado.' : ('Error consultando UWF: ' + errTxt),
                 uwf: uwfObj
-            });
+            };
+            sendResponse(meshObj, payload);
+            if (_pendingStatus) {
+                var pend = _pendingStatus;
+                _pendingStatus = null;
+                if (pend.requestId !== requestId) {
+                    payload.requestId = pend.requestId;
+                    sendResponse(pend.meshObj || meshObj, payload);
+                }
+            }
         });
         return;
     }
