@@ -119,4 +119,4 @@ No requiere dependencias externas (`node_modules` vacío). Ejecuta:
 npm test
 ```
 
-Esto verifica sintaxis (`node --check`), compatibilidad ASCII/ES5 de Duktape para `win-deepfreeze.js`, compilación de las `20` funciones exportadas al navegador, reglas de validación de Overlay en UI y servidor, parseo de `uwfmgr` en español e inglés, y secuencias de transición de `configure_overlay`. Más detalles en [docs/PRUEBAS_Y_VALIDACION.md](docs/PRUEBAS_Y_VALIDACION.md).
+Esto verifica sintaxis (`node --check`), compatibilidad ASCII/ES5 de Duktape para `win-deepfreeze.js`, compilación de las `20` funciones exportadas al navegador, reglas de validación de Overlay en UI y servidor, parseo de `uwfmgr` en español e inglés, y secuencias de transición de `configure_overlay`. El protocolo de laboratorio y el registro de pruebas en máquina virtual y equipo real (con problemas y soluciones aplicadas) están en [docs/PRUEBAS_Y_VALIDACION.md](docs/PRUEBAS_Y_VALIDACION.md).
