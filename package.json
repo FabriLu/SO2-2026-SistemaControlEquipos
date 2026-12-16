@@ -1,0 +1,21 @@
+{
+  "name": "meshcentral-deepfreeze",
+  "version": "1.0.0",
+  "description": "Plugin Deep Freeze (UWF) para MeshCentral - Control de congelamiento de estaciones Windows, Overlay RAM/Disco y exclusiones persistentes.",
+  "main": "deepfreeze.js",
+  "scripts": {
+    "test": "node --check deepfreeze.js && node --check modules_meshcore/win-deepfreeze.js && node --test tests/deepfreeze.test.js"
+  },
+  "keywords": [
+    "meshcentral",
+    "plugin",
+    "uwf",
+    "deepfreeze",
+    "windows",
+    "unified-write-filter"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

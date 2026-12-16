@@ -1,0 +1,9 @@
+{
+  "name": "Deep Freeze (UWF)",
+  "shortName": "deepfreeze",
+  "version": "1.0.0",
+  "author": "Proyecto SO",
+  "description": "Control de congelamiento de estaciones Windows (Restore-on-Reboot) mediante Unified Write Filter (UWF) por dispositivo y por grupo.",
+  "hasAdminPanel": false,
+  "meshCentralCompat": ">=1.0.0"
+}

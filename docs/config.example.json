@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Ylianst/MeshCentral/master/meshcentral-config-schema.json",
+  "settings": {
+    "LANonly": true,
+    "port": 443,
+    "redirPort": 80,
+    "exactPorts": true,
+    "selfUpdate": false,
+    "WebRTC": true,
+    "compression": true,
+    "allowHighQualityDesktop": true,
+    "plugins": {
+      "enabled": true,
+      "list": [
+        "deepfreeze"
+      ]
+    },
+    "dbExpire": {
+      "events": 7776000,
+      "powerevents": 2592000,
+      "statsevents": 2592000
+    }
+  },
+  "domains": {
+    "": {
+      "title": "UNIFRANZ",
+      "title2": "IT Management Center",
+      "minify": true,
+      "newAccounts": false,
+      "siteStyle": 3
+    }
+  }
+}
